@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# Model ağırlıkları (ilk çalıştırmada indirilir / eğitilir)
+modeller/
+*.pt
+*.onnx
+*.tflite
+*.task
+runs/
+
+# Video dosyaları ve test verileri (kişisel veri içerebilir)
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+*.m4v
+test_videolari/
+
+# Uyarı kareleri kişisel veri sayılabilir, depoya girmez
+ornek_ciktilar/uyarilar/
+
+# Editör / işletim sistemi
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,6 @@
+# Python 3.10+ (Windows / macOS / Linux)
+opencv-python>=4.8
+mediapipe>=0.10.14
+numpy>=1.24
+matplotlib>=3.7
+pillow>=10.0
