@@ -4,6 +4,7 @@ ortak.py - Tüm modüllerin paylaştığı yardımcı fonksiyonlar.
 Bu dosyada:
   * Model dosyalarını ilk kullanımda indirme
   * Girdi türünü (görsel / video / webcam) belirleme
+  * Gecikmesiz canlı kamera okuma (CanliKamera)
   * Türkçe karakter destekli ekrana metin yazma
   * Görsel, video ve webcam için ortak kare işleme döngüsü
 bulunur. Böylece her modül aynı kodu tekrar yazmaz.
@@ -12,6 +13,7 @@ bulunur. Böylece her modül aynı kodu tekrar yazmaz.
 from __future__ import annotations
 
 import os
+import threading
 import urllib.request
 from pathlib import Path
 from typing import Callable
@@ -68,6 +70,80 @@ def girdi_turu(girdi: str) -> str:
     raise ValueError(f"Desteklenmeyen girdi: {girdi}")
 
 
+def kamera_ac(indeks: int) -> cv2.VideoCapture:
+    """Kamerayı açar. Windows'ta DirectShow çok daha hızlı açılır; olmazsa varsayılana döner."""
+    if os.name == "nt":
+        kamera = cv2.VideoCapture(indeks, cv2.CAP_DSHOW)
+        if kamera.isOpened():
+            return kamera
+        kamera.release()
+    return cv2.VideoCapture(indeks)
+
+
+def kaynak_fps(girdi: str) -> float | None:
+    """Video dosyasının FPS değerini döndürür; webcam ve görsel için None (gerçek zaman kullanılır)."""
+    if girdi_turu(girdi) != "video":
+        return None
+    kaynak = cv2.VideoCapture(girdi)
+    fps = kaynak.get(cv2.CAP_PROP_FPS)
+    kaynak.release()
+    return fps if fps and fps > 0 else VARSAYILAN_FPS
+
+
+class CanliKamera:
+    """Kamerayı ayrı bir iş parçacığında okur ve her zaman EN YENİ kareyi verir.
+
+    Analiz kareden yavaşsa OpenCV'nin tamponunda eski kareler birikir; görüntü giderek
+    geriden gelir ve "kasıyor" gibi görünür. Bu sınıf yalnızca son kareyi tutar, aradaki
+    kareler atlanır. cv2.VideoCapture ile aynı read()/isOpened()/release() arayüzünü sunar.
+    """
+
+    def __init__(self, indeks: int):
+        self.kamera = kamera_ac(indeks)
+        self.kamera.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        self._kosul = threading.Condition()
+        self._kare: np.ndarray | None = None
+        self._sayac = 0          # Okunan kare numarası
+        self._verilen = 0        # read() ile en son verilen kare numarası
+        self._calisiyor = self.kamera.isOpened()
+        self._is_parcacigi: threading.Thread | None = None
+        if self._calisiyor:
+            self._is_parcacigi = threading.Thread(target=self._oku_dongusu, daemon=True)
+            self._is_parcacigi.start()
+
+    def _oku_dongusu(self) -> None:
+        while self._calisiyor:
+            okundu, kare = self.kamera.read()
+            with self._kosul:
+                if not okundu:
+                    self._calisiyor = False
+                else:
+                    self._kare, self._sayac = kare, self._sayac + 1
+                self._kosul.notify_all()
+
+    def isOpened(self) -> bool:
+        return self._calisiyor
+
+    def get(self, ozellik: int) -> float:
+        return self.kamera.get(ozellik)
+
+    def read(self, zaman_asimi: float = 3.0) -> tuple[bool, np.ndarray | None]:
+        """Daha önce verilmemiş en yeni kareyi bekler ve döndürür."""
+        with self._kosul:
+            self._kosul.wait_for(lambda: self._sayac > self._verilen or not self._calisiyor, zaman_asimi)
+            if self._sayac <= self._verilen:
+                return False, None
+            self._verilen = self._sayac
+            return True, self._kare.copy()
+
+    def release(self) -> None:
+        """Önce okuma iş parçacığını durdurur, sonra kamerayı serbest bırakır."""
+        self._calisiyor = False
+        if self._is_parcacigi is not None:
+            self._is_parcacigi.join(timeout=2.0)
+        self.kamera.release()
+
+
 def gorsel_oku(yol: str) -> np.ndarray:
     """Görseli okur. cv2.imread Windows'ta Türkçe karakterli yollarda sorun
     çıkarabildiği için dosyayı önce bayt olarak okuyup çözüyoruz."""
@@ -115,7 +191,10 @@ def metin_yaz(
     resim = Image.fromarray(cv2.cvtColor(kare, cv2.COLOR_BGR2RGB))
     cizim = ImageDraw.Draw(resim)
     yazi_tipi = _yazi_tipi(boyut)
-    x, y = konum
+    # Metin karenin dışına taşmasın diye konumu sınırla
+    sol, ust, sag, alt = cizim.textbbox((0, 0), metin, font=yazi_tipi)
+    x = int(min(max(4, konum[0]), max(4, kare.shape[1] - (sag - sol) - 8)))
+    y = int(min(max(4, konum[1]), max(4, kare.shape[0] - (alt - ust) - 8)))
     if arka_plan is not None:
         sol, ust, sag, alt = cizim.textbbox((x, y), metin, font=yazi_tipi)
         cizim.rectangle((sol - 4, ust - 4, sag + 4, alt + 4), fill=arka_plan[::-1])
@@ -166,7 +245,7 @@ def kareleri_isle(
         return 1
 
     # --- Video veya webcam ---
-    kaynak = cv2.VideoCapture(int(girdi) if tur == "webcam" else girdi)
+    kaynak = CanliKamera(int(girdi)) if tur == "webcam" else cv2.VideoCapture(girdi)
     if not kaynak.isOpened():
         raise RuntimeError(f"Kaynak açılamadı: {girdi}")
 

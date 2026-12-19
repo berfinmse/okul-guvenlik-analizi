@@ -21,6 +21,7 @@ runs/
 *.webm
 *.m4v
 test_videolari/
+veri_seti/
 
 # Uyarı kareleri kişisel veri sayılabilir, depoya girmez
 ornek_ciktilar/uyarilar/
