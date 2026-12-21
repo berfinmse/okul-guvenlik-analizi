@@ -26,6 +26,9 @@ veri_seti/
 # Uyarı kareleri kişisel veri sayılabilir, depoya girmez
 ornek_ciktilar/uyarilar/
 
+# Arayüzün hatırladığı kişisel ayarlar
+arayuz_ayarlari.json
+
 # Editör / işletim sistemi
 .vscode/
 .idea/

@@ -66,6 +66,14 @@ DUNYA_SINIFLARI = [
     "knife", "kitchen knife", "toy knife", "scissors",
 ]
 
+# Ek model: YOLO-World test için kullanılan oyuncak tabancayı tanımadığından, o oyuncağın kendi
+# çekimlerimizle eğitilmiş küçük bir YOLOv8n modeli YOLO-World ile birlikte çalışır. Dosya yoksa
+# atlanır ve yalnızca YOLO-World kullanılır.
+EK_MODEL_DOSYASI = "oyuncak_silah.pt"   # modeller/ içinde
+EK_MODEL_GUVEN_ESIGI = 0.40
+EK_MODEL_GORUNTU_BOYUTU = 640
+EK_MODEL_CAKISMA_ESIGI = 0.4         # Aynı nesneye iki kutu çizilmesin
+
 # Sınıf adı bu anahtar sözcüklerden birini içeriyorsa hedef sayılır ve Türkçe etiket alır.
 # Sıra önemlidir (ilk eşleşen kullanılır). Böylece "handgun", "toy_gun", "kitchen knife"
 # gibi ince ayarlı modellerdeki adlar da kendiliğinden tanınır. COCO'da yalnızca
@@ -79,6 +87,7 @@ HEDEF_ANAHTARLARI = {
     "revolver": "silah benzeri nesne",
     "rifle": "silah benzeri nesne",
     "weapon": "silah benzeri nesne",
+    "silah": "silah benzeri nesne",     # Ek model (oyuncak_silah)
     "riskli": "riskli nesne",           # Tek sınıflı ince ayar (riskli_nesne)
 }
 
@@ -183,6 +192,9 @@ class NesneDedektoru:
         else:
             self.model = YOLO(self._model_yolunu_coz(model_yolu))
 
+        ek_yol = MODEL_KLASORU / EK_MODEL_DOSYASI
+        self.ek_model = YOLO(str(ek_yol)) if dunya and ek_yol.exists() else None
+
         # Modelin sınıf listesinden hedef sınıfların numaralarını bul
         self.sinif_adlari = {int(i): str(ad) for i, ad in self.model.names.items()}
         self.hedef_idler = [i for i, ad in self.sinif_adlari.items() if turkce_etiket(ad)]
@@ -245,7 +257,20 @@ class NesneDedektoru:
                 "guven": float(kutu.conf[0]),
                 "kutu": (x1, y1, x2, y2),
             })
+        if self.ek_model is not None:
+            tespitler += self._ek_model_tespitleri(kare, guven_esigi)
         return tespitler
+
+    def _ek_model_tespitleri(self, kare: np.ndarray, guven_esigi: float | None) -> list[dict]:
+        """Kendi oyuncağımızla eğitilen ek modelin tespitleri (tespit_et ile aynı biçimde)."""
+        sonuc = self.ek_model.predict(kare, conf=EK_MODEL_GUVEN_ESIGI if guven_esigi is None else guven_esigi,
+                                      imgsz=EK_MODEL_GORUNTU_BOYUTU, iou=EK_MODEL_CAKISMA_ESIGI, verbose=False)[0]
+        return [{
+            "sinif": sonuc.names[int(kutu.cls[0])],
+            "etiket": turkce_etiket(sonuc.names[int(kutu.cls[0])]) or sonuc.names[int(kutu.cls[0])],
+            "guven": float(kutu.conf[0]),
+            "kutu": tuple(int(v) for v in kutu.xyxy[0].tolist()),
+        } for kutu in sonuc.boxes]
 
     def adaylar(self, kare: np.ndarray, en_fazla: int = 5) -> list[dict]:
         """Eşiğin altında kalanlar dahil en olası hedef nesneleri skor sırasıyla döndürür.

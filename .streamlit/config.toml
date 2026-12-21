@@ -1,0 +1,8 @@
+# Arayüz renkleri (lila). Kırmızı bilerek kullanılmaz: yalnızca uyarılara ayrılmıştır.
+[theme]
+base = "light"
+primaryColor = "#6247AA"
+backgroundColor = "#F3F0FA"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#2A2438"
+borderColor = "#D5CCE8"
